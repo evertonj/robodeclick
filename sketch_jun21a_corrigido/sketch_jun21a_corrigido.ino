@@ -25,15 +25,15 @@ const uint16_t SPEED_HOME_Z_SLOW = 1800;
 
 const float HOME_MAX_MM = 300.0;
 const float HOME_BACKOFF_MM = 5.0;
-const float HOME_SLOW_APPROACH_MM = 15.0;
-
+const float HOME_SLOW_APPROACH_MM = 30.0;
 const uint8_t ESCAPE_MAX = 10;
 const uint8_t LIMIT_CONFIRM_SAMPLES = 8;
+const uint8_t HOME_LIMIT_CONFIRM_SAMPLES = 20;
 const uint16_t LIMIT_CHECK_INTERVAL_STEPS = 50;
 
 // Ajuste conforme seu robÃ´
 const uint8_t HOME_DIR_X = LOW;   // X esquerda
-const uint8_t HOME_DIR_Y = LOW;  // Y trÃ¡s
+const uint8_t HOME_DIR_Y = LOW;   // Y home
 const uint8_t HOME_DIR_Z = HIGH;  // Z sobe
 
 void enableMotors() {
@@ -67,6 +67,19 @@ bool limitTriggeredDuringMove(uint8_t pin) {
   }
 
   return highCount >= LIMIT_CONFIRM_SAMPLES;
+}
+
+bool homeLimitTriggered(uint8_t pin) {
+  uint8_t highCount = 0;
+
+  for (uint8_t i = 0; i < HOME_LIMIT_CONFIRM_SAMPLES; i++) {
+    if (digitalRead(pin) == HIGH) {
+      highCount++;
+    }
+    delayMicroseconds(300);
+  }
+
+  return highCount >= HOME_LIMIT_CONFIRM_SAMPLES;
 }
 uint8_t oppositeDir(uint8_t dir) {
   return dir == HIGH ? LOW : HIGH;
@@ -138,14 +151,27 @@ bool escapeLimitSwitch(uint8_t stepPin, uint8_t dirPin, uint8_t limPin, uint8_t 
 }
 
 bool moveUntilLimit(uint8_t stepPin, uint8_t dirPin, uint8_t limPin,
-                    uint8_t dir, float maxMm, uint16_t speedDelay) {
+                    uint8_t dir, float maxMm, uint16_t speedDelay,
+                    float minTriggerMm = 0.0) {
   digitalWrite(dirPin, dir);
   delay(5);
 
   long maxSteps = (long)(maxMm * STEPS_PER_MM);
+  long minTriggerSteps = (long)(minTriggerMm * STEPS_PER_MM);
+
+  if (minTriggerSteps > 0) {
+    Serial.print(F("  Distancia minima antes do sensor: "));
+    Serial.print(minTriggerMm);
+    Serial.println(F("mm."));
+  }
 
   for (long i = 0; i < maxSteps; i++) {
-    if (digitalRead(limPin) == HIGH && sensorTriggered(limPin)) {
+    if (digitalRead(limPin) == HIGH && homeLimitTriggered(limPin)) {
+      if (i < minTriggerSteps) {
+        Serial.println(F("  ERRO: fim de curso acionou antes da distancia minima."));
+        return false;
+      }
+
       Serial.println(F("  Fim de curso encontrado."));
       return true;
     }
@@ -156,21 +182,23 @@ bool moveUntilLimit(uint8_t stepPin, uint8_t dirPin, uint8_t limPin,
   Serial.println(F("  ERRO: nao encontrou o fim de curso dentro do limite."));
   return false;
 }
-
 bool homeAxis(const char* axisName,
               uint8_t stepPin,
               uint8_t dirPin,
               uint8_t limPin,
               uint8_t homeDir,
               uint16_t fastSpeed,
-              uint16_t slowSpeed) {
+              uint16_t slowSpeed,
+              float minTriggerMm = 0.0) {
   Serial.print(F("=== HOME "));
   Serial.print(axisName);
   Serial.println(F(" ==="));
 
   enableMotors();
 
-  if (sensorTriggered(limPin)) {
+  bool sensorAtStart = sensorTriggered(limPin);
+
+  if (sensorAtStart) {
     Serial.println(F("  Sensor ja esta acionado. Tentando liberar antes do home..."));
 
     if (!escapeLimitSwitch(stepPin, dirPin, limPin, oppositeDir(homeDir))) {
@@ -179,9 +207,11 @@ bool homeAxis(const char* axisName,
     }
   }
 
+  float effectiveMinTriggerMm = sensorAtStart ? 0.0 : minTriggerMm;
+
   Serial.println(F("  Indo rapido ate o fim de curso..."));
 
-  if (!moveUntilLimit(stepPin, dirPin, limPin, homeDir, HOME_MAX_MM, fastSpeed)) {
+  if (!moveUntilLimit(stepPin, dirPin, limPin, homeDir, HOME_MAX_MM, fastSpeed, effectiveMinTriggerMm)) {
     disableMotors();
     return false;
   }
@@ -485,6 +515,19 @@ void loop() {
     Serial.println(F("ERRO: movimento interrompido por fim de curso."));
   }
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

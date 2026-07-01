@@ -39,7 +39,9 @@ public sealed class ArduinoHub : Hub
         await Clients.All.SendAsync("portsChanged", ArduinoSerialService.ListPorts());
     }
 
-    public async Task SendCommand(string command)
+    public Task SendCommand(string command) => EnqueueCommand(command);
+
+    private async Task EnqueueCommand(string command, Func<Task>? onOk = null)
     {
         if (!_serialService.IsConnected)
         {
@@ -51,14 +53,30 @@ public sealed class ArduinoHub : Hub
             throw new HubException("A fila estÃ¡ ocupada. Aguarde o comando atual terminar.");
         }
 
-        await _queue.EnqueueAsync(command);
+        await _queue.EnqueueAsync(command, onOk);
     }
 
-    public Task Home() => SendCommand("HOME");
+    public Task Home() => EnqueueCommand("HOME", async () =>
+    {
+        _state.Zero();
+        await Clients.All.SendAsync("stateChanged", _state.Snapshot());
+    });
 
-    public Task HomeX() => SendCommand("HX");
+    public Task HomeX() => EnqueueCommand("HX", async () =>
+    {
+        var snapshot = _state.Snapshot();
+        _state.SetCurrentPosition(0, snapshot.CurrentY);
+        _state.SetTarget(0, snapshot.CurrentY);
+        await Clients.All.SendAsync("stateChanged", _state.Snapshot());
+    });
 
-    public Task HomeY() => SendCommand("HY");
+    public Task HomeY() => EnqueueCommand("HY", async () =>
+    {
+        var snapshot = _state.Snapshot();
+        _state.SetCurrentPosition(snapshot.CurrentX, 0);
+        _state.SetTarget(snapshot.CurrentX, 0);
+        await Clients.All.SendAsync("stateChanged", _state.Snapshot());
+    });
 
     public Task HomeZ() => SendCommand("HZ");
 
@@ -131,5 +149,7 @@ public sealed class ArduinoHub : Hub
         await _queue.EnqueueMoveToAsync(targetX, targetY);
     }
 }
+
+
 
 
