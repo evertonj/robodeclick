@@ -1,0 +1,108 @@
+@page
+@model ArduinoWebController.Pages.IndexModel
+@{
+    ViewData["Title"] = "Arduino CNC Controller";
+}
+
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"]</title>
+    <link rel="stylesheet" href="~/css/site.css" />
+</head>
+<body>
+    <main class="shell">
+        <header class="topbar">
+            <div>
+                <h1>Arduino Uno Serial Controller</h1>
+                <p>Controle local via ASP.NET Core 8, SignalR e porta serial.</p>
+            </div>
+            <div id="connectionBadge" class="badge disconnected">Desconectado</div>
+        </header>
+
+        <section class="layout">
+            <div class="machine-panel">
+                <div class="canvas-wrap">
+                    <canvas id="machineCanvas" width="620" height="620"></canvas>
+                </div>
+                <div class="readouts">
+                    <div><span>Atual X/Y</span><strong id="currentPosition">0 / 0 mm</strong></div>
+                    <div><span>Último clique</span><strong id="lastClick">-</strong></div>
+                    <div><span>Alvo X/Y</span><strong id="targetPosition">-</strong></div>
+                </div>
+            </div>
+
+            <aside class="controls">
+                <section class="group">
+                    <h2>Conexão</h2>
+                    <label>
+                        Porta serial
+                        <div class="inline">
+                            <select id="portSelect"></select>
+                            <button id="refreshPortsButton" type="button">Atualizar</button>
+                        </div>
+                    </label>
+                    <label>
+                        Baud rate
+                        <input id="baudRateInput" type="number" value="115200" min="300" step="1" />
+                    </label>
+                    <div class="button-row">
+                        <button id="connectButton" type="button" class="primary">Conectar</button>
+                        <button id="disconnectButton" type="button">Desconectar</button>
+                    </div>
+                </section>
+
+                <section class="group">
+                    <h2>Área útil</h2>
+                    <label>
+                        Largura útil em mm
+                        <input id="widthInput" type="number" value="200" min="1" step="0.01" />
+                    </label>
+                    <label>
+                        Altura útil em mm
+                        <input id="heightInput" type="number" value="200" min="1" step="0.01" />
+                    </label>
+                </section>
+
+                <section class="group">
+                    <h2>Jog 1 mm</h2>
+                    <div class="jog-pad" aria-label="Controle manual X/Y">
+                        <button id="jogUpButton" class="jog-up" type="button" title="Enviar YF1" aria-label="Mover para cima">&uarr;</button>
+                        <button id="jogLeftButton" class="jog-left" type="button" title="Enviar XR1" aria-label="Mover para esquerda">&larr;</button>
+                        <button id="jogRightButton" class="jog-right" type="button" title="Enviar XL1" aria-label="Mover para direita">&rarr;</button>
+                        <button id="jogDownButton" class="jog-down" type="button" title="Enviar YB1" aria-label="Mover para baixo">&darr;</button>
+                    </div>
+                </section>
+
+                <section class="group">
+                    <h2>Comandos</h2>
+                    <div class="grid-buttons">
+                        <button id="homeButton" type="button">HOME</button>
+                        <button id="hxButton" type="button">HX</button>
+                        <button id="hyButton" type="button">HY</button>
+                        <button id="hzButton" type="button">HZ</button>
+                        <button id="senButton" type="button">SEN</button>
+                        <button id="zUpButton" type="button">Z subir</button>
+                        <button id="zDownButton" type="button">Z descer</button>
+                        <button id="zeroButton" type="button">Zerar posição atual</button>
+                    </div>
+                </section>
+
+                <section class="group">
+                    <div class="log-header">
+                        <h2>Log</h2>
+                        <button id="clearLogButton" type="button">Limpar log</button>
+                    </div>
+                    <div id="commandHistory" class="history"></div>
+                    <div id="log" class="log"></div>
+                </section>
+            </aside>
+        </section>
+    </main>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js"></script>
+    <script src="~/js/app.js" asp-append-version="true"></script>
+</body>
+</html>

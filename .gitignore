@@ -1,0 +1,12 @@
+﻿# Build outputs
+**/bin/
+**/obj/
+
+# Generated packages
+*.zip
+
+# User/local files
+.vs/
+.vscode/
+*.user
+*.suo
