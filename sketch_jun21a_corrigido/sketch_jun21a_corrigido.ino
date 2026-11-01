@@ -3,16 +3,16 @@
  * Baseado no diagnÃ³stico de direÃ§Ãµes com escape em espiral
  */
 
+#include <Servo.h>
+
 const uint8_t PIN_STEP_X = 2;
 const uint8_t PIN_STEP_Y = 3;
-const uint8_t PIN_STEP_Z = 4;
 const uint8_t PIN_DIR_X  = 5;
 const uint8_t PIN_DIR_Y  = 6;
-const uint8_t PIN_DIR_Z  = 7;
 const uint8_t PIN_ENABLE = 8;
 const uint8_t PIN_LIM_X  = 9;
 const uint8_t PIN_LIM_Y  = 10;
-const uint8_t PIN_LIM_Z  = 11;
+const uint8_t PIN_SERVO_Z = 11; // sinal no conector Z+ da CNC Shield V3
 
 const float    STEPS_PER_MM = 200.0;
 
@@ -20,8 +20,11 @@ const uint16_t SPEED_NORMAL = 800;
 const uint16_t SPEED_XY = 1200;
 const uint16_t SPEED_HOME_XY_FAST = 800;
 const uint16_t SPEED_HOME_XY_SLOW = 1200;
-const uint16_t SPEED_HOME_Z_FAST = 900;
-const uint16_t SPEED_HOME_Z_SLOW = 1800;
+const int SERVO_Z_MIN_ANGLE = 45;
+const int SERVO_Z_MAX_ANGLE = 135;
+const int SERVO_Z_HOME_ANGLE = 90;
+const int SERVO_Z_STEP_DEGREES = 5;
+const int SERVO_Z_UP_DIRECTION = -1; // use +1 if ZU moves the mechanism down
 
 const float HOME_MAX_MM = 300.0;
 const float HOME_BACKOFF_MM = 5.0;
@@ -34,7 +37,20 @@ const uint16_t LIMIT_CHECK_INTERVAL_STEPS = 50;
 // Ajuste conforme seu robÃ´
 const uint8_t HOME_DIR_X = LOW;   // X esquerda
 const uint8_t HOME_DIR_Y = LOW;   // Y home
-const uint8_t HOME_DIR_Z = HIGH;  // Z sobe
+Servo servoZ;
+int servoZAngle = SERVO_Z_HOME_ANGLE;
+
+void moveServoZTo(int targetAngle) {
+  targetAngle = constrain(targetAngle, SERVO_Z_MIN_ANGLE, SERVO_Z_MAX_ANGLE);
+  int travelDegrees = abs(targetAngle - servoZAngle);
+  servoZAngle = targetAngle;
+  servoZ.write(servoZAngle);
+  delay((unsigned long)travelDegrees * 15 + 50);
+
+  Serial.print(F("  Servo Z em "));
+  Serial.print(servoZAngle);
+  Serial.println(F(" graus."));
+}
 
 void enableMotors() {
   digitalWrite(PIN_ENABLE, LOW);
@@ -358,9 +374,9 @@ void printSensors() {
 
   Serial.print(F("  Y(D10)="));
   Serial.print(sensorTriggered(PIN_LIM_Y) ? "ACIONADO" : "livre");
-
-  Serial.print(F("  Z(D11)="));
-  Serial.println(sensorTriggered(PIN_LIM_Z) ? "ACIONADO" : "livre");
+  Serial.print(F("  Z(servo)="));
+  Serial.print(servoZAngle);
+  Serial.println(F(" graus"));
 }
 
 void setup() {
@@ -368,17 +384,17 @@ void setup() {
 
   pinMode(PIN_STEP_X, OUTPUT);
   pinMode(PIN_STEP_Y, OUTPUT);
-  pinMode(PIN_STEP_Z, OUTPUT);
 
   pinMode(PIN_DIR_X, OUTPUT);
   pinMode(PIN_DIR_Y, OUTPUT);
-  pinMode(PIN_DIR_Z, OUTPUT);
 
   pinMode(PIN_ENABLE, OUTPUT);
 
   pinMode(PIN_LIM_X, INPUT);
   pinMode(PIN_LIM_Y, INPUT);
-  pinMode(PIN_LIM_Z, INPUT);
+
+  servoZ.attach(PIN_SERVO_Z);
+  servoZ.write(servoZAngle);
 
   digitalWrite(PIN_ENABLE, HIGH);
 
@@ -387,8 +403,8 @@ void setup() {
   Serial.println(F("  XR5 / XL5"));
   Serial.println(F("  YF5 / YB5"));
   Serial.println(F("  XY10,15 = X e Y simultaneos (relativo)"));
-  Serial.println(F("  ZU5 / ZD5"));
-  Serial.println(F("  HX / HY / HZ"));
+  Serial.println(F("  ZU5 / ZD5 = servo Z em passos de 5 graus"));
+  Serial.println(F("  HX / HY / HZ (HZ posiciona o servo)"));
   Serial.println(F("  HOME"));
   Serial.println(F("  SEN"));
 }
@@ -425,21 +441,17 @@ void loop() {
   }
 
   if (cmd == "HZ") {
-    if (homeAxis("Z", PIN_STEP_Z, PIN_DIR_Z, PIN_LIM_Z, HOME_DIR_Z, SPEED_HOME_Z_FAST, SPEED_HOME_Z_SLOW)) {
-      Serial.println(F("OK"));
-    } else {
-      Serial.println(F("ERRO: HOME Z falhou."));
-    }
+    Serial.println(F("=== HOME Z (servo) ==="));
+    moveServoZTo(SERVO_Z_HOME_ANGLE);
+    Serial.println(F("OK"));
     return;
   }
 
   if (cmd == "HOME") {
     Serial.println(F("=== HOME COMPLETO ==="));
 
-    if (!homeAxis("Z", PIN_STEP_Z, PIN_DIR_Z, PIN_LIM_Z, HOME_DIR_Z, SPEED_HOME_Z_FAST, SPEED_HOME_Z_SLOW)) {
-      Serial.println(F("ERRO: HOME Z falhou."));
-      return;
-    }
+    Serial.println(F("=== HOME Z (servo) ==="));
+    moveServoZTo(SERVO_Z_HOME_ANGLE);
     if (!homeAxis("X", PIN_STEP_X, PIN_DIR_X, PIN_LIM_X, HOME_DIR_X, SPEED_HOME_XY_FAST, SPEED_HOME_XY_SLOW)) {
       Serial.println(F("ERRO: HOME X falhou."));
       return;
@@ -490,6 +502,23 @@ void loop() {
     if (mm <= 0) mm = 1.0;
   }
 
+  if (dir == "ZU" || dir == "ZD") {
+    float requestedDegrees = cmd.length() > 2 ? mm : SERVO_Z_STEP_DEGREES;
+    int stepDegrees = max(1, (int)round(requestedDegrees));
+    int direction = dir == "ZU" ? SERVO_Z_UP_DIRECTION : -SERVO_Z_UP_DIRECTION;
+    int targetAngle = servoZAngle + direction * stepDegrees;
+
+    Serial.print(F("Movendo servo Z: "));
+    Serial.print(dir);
+    Serial.print(F(" "));
+    Serial.print(stepDegrees);
+    Serial.println(F(" graus"));
+
+    moveServoZTo(targetAngle);
+    Serial.println(F("OK"));
+    return;
+  }
+
   Serial.print(F("Movendo "));
   Serial.print(dir);
   Serial.print(F(" "));
@@ -502,8 +531,6 @@ void loop() {
   else if (dir == "XL") ok = moveStepsMM(PIN_STEP_X, PIN_DIR_X, PIN_LIM_X, HOME_DIR_X, HOME_DIR_X, mm);
   else if (dir == "YF") ok = moveStepsMM(PIN_STEP_Y, PIN_DIR_Y, PIN_LIM_Y, HOME_DIR_Y, HOME_DIR_Y, mm);
   else if (dir == "YB") ok = moveStepsMM(PIN_STEP_Y, PIN_DIR_Y, PIN_LIM_Y, oppositeDir(HOME_DIR_Y), HOME_DIR_Y, mm);
-  else if (dir == "ZU") ok = moveStepsMM(PIN_STEP_Z, PIN_DIR_Z, PIN_LIM_Z, HOME_DIR_Z, HOME_DIR_Z, mm);
-  else if (dir == "ZD") ok = moveStepsMM(PIN_STEP_Z, PIN_DIR_Z, PIN_LIM_Z, oppositeDir(HOME_DIR_Z), HOME_DIR_Z, mm);
   else {
     Serial.println(F("Comando desconhecido."));
     return;
